@@ -2,12 +2,31 @@ import UIKit
 import WebKit
 
 /// 麦麦 App 的壳：一个全屏 WKWebView + 下拉刷新 + 原生弹窗 + 外链跳转 + 文件下载
+/// 前端（会员/免费大厅）和后台（管理面板）共用这一份代码，差异全部放在各自的 Info.plist：
+///   MMHomeURL        首页地址（前台 https://mmgg.ct.ws/ ，后台 https://mmgg.ct.ws/admin.php）
+///   MMPageZoom       页面缩放，后台 PC 布局建议 0.82
+///   MMPullToRefresh  是否启用下拉刷新，后台建议 false（避免误触丢表单）
+///   MMDarkStatusBar  状态栏字色是否用浅色，后台建议 true
 final class WebViewController: UIViewController {
 
-    // MARK: - 站点地址（以后换域名，只改这一行）
-    private let homeURLString = "https://mmgg.ct.ws/"
+    // MARK: - 配置
+    private let info = Bundle.main.infoDictionary ?? [:]
+
+    private var homeURLString: String {
+        (info["MMHomeURL"] as? String) ?? "https://mmgg.ct.ws/"
+    }
     private var homeURL: URL {
         URL(string: homeURLString) ?? URL(string: "https://mmgg.ct.ws/")!
+    }
+    private var pageZoom: CGFloat {
+        if let z = info["MMPageZoom"] as? NSNumber { return CGFloat(truncating: z) }
+        return 1.0
+    }
+    private var pullToRefreshEnabled: Bool {
+        (info["MMPullToRefresh"] as? Bool) ?? true
+    }
+    private var darkStatusBar: Bool {
+        (info["MMDarkStatusBar"] as? Bool) ?? false
     }
 
     private var webView: WKWebView!
@@ -21,7 +40,9 @@ final class WebViewController: UIViewController {
     private var lastError: Error?
     fileprivate var pendingDownloadURL: URL?
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        darkStatusBar ? .lightContent : .darkContent
+    }
 
     // MARK: - 生命周期
 
@@ -67,10 +88,16 @@ final class WebViewController: UIViewController {
             webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
-        let rc = UIRefreshControl()
-        rc.tintColor = UIColor(red: 0.42, green: 0.29, blue: 0.96, alpha: 1)
-        rc.addTarget(self, action: #selector(onPullRefresh), for: .valueChanged)
-        webView.scrollView.refreshControl = rc
+        if pullToRefreshEnabled {
+            let rc = UIRefreshControl()
+            rc.tintColor = UIColor(red: 0.42, green: 0.29, blue: 0.96, alpha: 1)
+            rc.addTarget(self, action: #selector(onPullRefresh), for: .valueChanged)
+            webView.scrollView.refreshControl = rc
+        }
+
+        if pageZoom != 1.0 {
+            webView.pageZoom = pageZoom
+        }
 
         progressObserver = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
             guard let self else { return }
@@ -246,6 +273,7 @@ extension WebViewController: WKNavigationDelegate {
         errorBox.isHidden = true
         progressBar.isHidden = true
         webView.scrollView.refreshControl?.endRefreshing()
+        if pageZoom != 1.0 { webView.pageZoom = pageZoom }   // 每次加载后重申一次，防止被页面重置
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
