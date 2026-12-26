@@ -1,0 +1,61 @@
+name: Build unsigned IPA
+
+# 云端 macOS 机器编译，产出未签名 ipa，下载后拿你自己的证书去签。
+# 触发方式：推代码自动跑，或在仓库页面 Actions → Build unsigned IPA → Run workflow 手动跑。
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 显示 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 编译（关闭签名）
+        working-directory: MaiMaiApp
+        run: |
+          set -e
+          xcodebuild \
+            -project MaiMai.xcodeproj \
+            -target MaiMai \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CONFIGURATION_BUILD_DIR="$PWD/output" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 检查产物
+        working-directory: MaiMaiApp
+        run: |
+          set -e
+          ls -la output
+          lipo -info output/MaiMai.app/MaiMai
+          plutil -p output/MaiMai.app/Info.plist | head -40
+
+      - name: 打成 ipa
+        working-directory: MaiMaiApp
+        run: |
+          set -e
+          rm -rf ipa MaiMai-unsigned.ipa
+          mkdir -p ipa/Payload
+          cp -R output/MaiMai.app ipa/Payload/
+          cd ipa
+          zip -qry ../MaiMai-unsigned.ipa Payload
+          cd ..
+          du -h MaiMai-unsigned.ipa
+
+      - name: 上传 ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaiMai-unsigned-ipa
+          path: MaiMaiApp/MaiMai-unsigned.ipa
+          if-no-files-found: error
