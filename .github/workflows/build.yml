@@ -1,7 +1,9 @@
 name: Build unsigned IPA
 
-# 云端 macOS 机器编译，产出未签名 ipa，下载后拿你自己的证书去签。
-# 触发方式：推代码自动跑，或在仓库页面 Actions → Build unsigned IPA → Run workflow 手动跑。
+# 云端 macOS 机器编译，一次产出两个未签名 ipa：
+#   MaiMai.ipa       前端（会员大厅 / 免费大厅 / 聊天室 / 朋友圈）
+#   MaiMaiAdmin.ipa  后台（管理面板）
+# 下载后拿你自己的证书去签。两个 App 的 Bundle ID 不同，可以同时装在一台手机上。
 
 on:
   push:
@@ -10,14 +12,14 @@ on:
 jobs:
   build:
     runs-on: macos-14
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: 显示 Xcode 版本
         run: xcodebuild -version
 
-      - name: 编译（关闭签名）
+      - name: 编译前端 MaiMai
         working-directory: MaiMaiApp
         run: |
           set -e
@@ -28,9 +30,21 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             CONFIGURATION_BUILD_DIR="$PWD/output" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 编译后台 MaiMaiAdmin
+        working-directory: MaiMaiApp
+        run: |
+          set -e
+          xcodebuild \
+            -project MaiMai.xcodeproj \
+            -target MaiMaiAdmin \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CONFIGURATION_BUILD_DIR="$PWD/output" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
       - name: 检查产物
@@ -39,23 +53,32 @@ jobs:
           set -e
           ls -la output
           lipo -info output/MaiMai.app/MaiMai
-          plutil -p output/MaiMai.app/Info.plist | head -40
+          lipo -info output/MaiMaiAdmin.app/MaiMaiAdmin
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' output/MaiMai.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' output/MaiMai.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' output/MaiMaiAdmin.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' output/MaiMaiAdmin.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :MMHomeURL' output/MaiMaiAdmin.app/Info.plist
 
-      - name: 打成 ipa
+      - name: 打成两个 ipa
         working-directory: MaiMaiApp
         run: |
           set -e
-          rm -rf ipa MaiMai-unsigned.ipa
-          mkdir -p ipa/Payload
-          cp -R output/MaiMai.app ipa/Payload/
-          cd ipa
-          zip -qry ../MaiMai-unsigned.ipa Payload
-          cd ..
-          du -h MaiMai-unsigned.ipa
+          rm -rf ipa *.ipa
+          mkdir -p ipa
+          for app in MaiMai MaiMaiAdmin; do
+            mkdir -p "ipa/$app/Payload"
+            cp -R "output/$app.app" "ipa/$app/Payload/"
+            (cd "ipa/$app" && zip -qry "../../$app.ipa" Payload)
+          done
+          du -h *.ipa
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
-          name: MaiMai-unsigned-ipa
-          path: MaiMaiApp/MaiMai-unsigned.ipa
+          name: maimai-ipa
+          path: |
+            MaiMaiApp/MaiMai.ipa
+            MaiMaiApp/MaiMaiAdmin.ipa
           if-no-files-found: error
+          retention-days: 7
