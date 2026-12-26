@@ -62,5 +62,13 @@
 	<string>保存图片到相册</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>MMHomeURL</key>
+	<string>https://mmgg.ct.ws/</string>
+	<key>MMPageZoom</key>
+	<real>1.0</real>
+	<key>MMPullToRefresh</key>
+	<true/>
+	<key>MMDarkStatusBar</key>
+	<false/>
 </dict>
 </plist>
